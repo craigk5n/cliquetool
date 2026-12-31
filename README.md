@@ -103,10 +103,15 @@ as [2018_NCAAB.csv](testdata/2018_NCAAB.csv).
 
 ### NCAA Football Schedule for 2002
 
-The original data can be found
-[here](http://www.phys.utk.edu/sorensen/cfr/cfr/Output/2002/CF_2002_Ascii_Games.txt).
+This data set came from
+[Soren Sorensen's college football rankings](http://sorensen.info/rankings/Sorensen%20Rankings%20Home%20Page.html),
+which credit [Peter Wolfe](https://wolferatings.com/) as the main source of
+results for 2000 to 2024. The text file it was made from is no longer at its
+original address. The site now has a
+[CSV file of the 2002 games](http://sorensen.info/rankings/CF_Output/2002/CF_2002_List_Game.csv),
+which is similar but not identical: some teams are named differently.
 You can check the results against the actual conference membership
-[here](http://www.phys.utk.edu/sorensen/cfr/cfr/Output/2002/CF_2002_Conferences.html).
+[here](http://sorensen.info/rankings/CF_Output/2002/CF_2002_Conferences.html).
 
 #### Report Output
 The full report can be found in the repo
