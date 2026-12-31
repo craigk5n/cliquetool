@@ -88,10 +88,10 @@ graph analysis tools.  However, as a college sports fan,
 the basketball and football schedules are are more fun
 challenge.
 
-### NCAA Basketball Schedule for 2018-2019
+### NCAA Basketball Schedule for 2017-2018
 
 This data set is the complete schedule of NCAA basketball
-games for the 2018-19 season.  From this data set you should be able to
+games for the 2017-18 season.  From this data set you should be able to
 determine the conference membership since each team plays
 every other team in the same conference at least once (typically twice).
 And no team that is not a member of a conference plays all teams in
