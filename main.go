@@ -90,6 +90,9 @@ func main() {
 			if err != nil {
 				fatalError("Invalid parameter for -threads")
 			}
+			if numThreads < 1 {
+				fatalError("Parameter for -threads must be at least 1")
+			}
 		} else if arg == "-prefix" {
 			if i+1 >= len(os.Args) {
 				fatalError("Parameter -prefix requres an string parameter")

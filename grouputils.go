@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"sync/atomic"
 )
 
 // NodeCount defines a structure used to sort nodes within a group.
@@ -27,12 +28,11 @@ func nodeIdsToString(db *NodeDb, ids []int) string {
 }
 
 func generateGroupID() int32 {
-	groupIDCounter++
-	return groupIDCounter
+	return atomic.AddInt32(&groupIDCounter, 1)
 }
 
 func resetGroupNameGenerator() {
-	groupIDCounter = 0
+	atomic.StoreInt32(&groupIDCounter, 0)
 }
 
 func generateGroupName() string {
@@ -312,9 +312,22 @@ func isGroupSubset(group1 *Group, group2 *Group) bool {
 // The largest chunk of time for finding dense groups is spent in
 // group subset searching (isInArray, etc.)
 func groupIsSubsetOfExisting(nodeDb *NodeDb, groupDb *GroupDb, group *Group, mustBeIdentical bool) bool {
-	for i := len(groupDb.groups) - 1; i >= 0; i-- {
-		if !mustBeIdentical || len(groupDb.groups[i].ids) == len(group.ids) {
-			if isGroupSubset(&groupDb.groups[i], group) {
+	return groupIsSubsetOfAny(currentGroups(groupDb), group, mustBeIdentical)
+}
+
+// Get the groups added so far.  Other threads may add more groups while the
+// result is in use.  That is safe because they only append to the slice.
+func currentGroups(groupDb *GroupDb) []Group {
+	groupDb.mutex.Lock()
+	defer groupDb.mutex.Unlock()
+	return groupDb.groups
+}
+
+// Is the specified group a subset (or a duplicate) of any of these groups?
+func groupIsSubsetOfAny(groups []Group, group *Group, mustBeIdentical bool) bool {
+	for i := len(groups) - 1; i >= 0; i-- {
+		if !mustBeIdentical || len(groups[i].ids) == len(group.ids) {
+			if isGroupSubset(&groups[i], group) {
 				return true
 			}
 		}
@@ -329,11 +342,21 @@ func groupIsSubsetOfExisting(nodeDb *NodeDb, groupDb *GroupDb, group *Group, mus
 func addGroup(nodeDb *NodeDb, groupDb *GroupDb, group *Group, checkForSubset bool) bool {
 	/* If this group exists, or this is a subgroup of an existing group, */
 	/* then do not add this new group. */
-	if checkForSubset && groupIsSubsetOfExisting(nodeDb, groupDb, group, false) {
-		return false /*  not added */
+	numChecked := 0
+	if checkForSubset {
+		// This is slow, so do it without holding the lock.
+		groups := currentGroups(groupDb)
+		if groupIsSubsetOfAny(groups, group, false) {
+			return false /*  not added */
+		}
+		numChecked = len(groups)
 	}
 	groupDb.mutex.Lock()
 	defer groupDb.mutex.Unlock()
+	// Check any groups that other threads added in the meantime.
+	if checkForSubset && groupIsSubsetOfAny(groupDb.groups[numChecked:], group, false) {
+		return false /*  not added */
+	}
 	groupDb.groups = append(groupDb.groups, *group)
 	return true
 }
