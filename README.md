@@ -121,7 +121,7 @@ You can check the results against the actual conference membership
 
 #### Report Output
 The full report can be found in the repo
-[here](doc/2002_NCAA_report.md).  But here are some of the tables generated as
+[here](doc/2002_NCAAF_report.md).  But here are some of the tables generated as
 part of the report.  In this example, the `cliquetool` is used like below to
 find all the cliques and then build the dense (not fully connected) groups:
 ```
@@ -134,7 +134,7 @@ find all the cliques and then build the dense (not fully connected) groups:
 And then the following command will generate the markdown report:
 ```
 ./cliquetool -i testdata/2002_NCAAF.csv \
-  -loadgroupcsv 2002_NCAAF-build-groups.csv -verify doc/2002_NCAA_report.md
+  -loadgroupcsv 2002_NCAAF-build-groups.csv -verify doc/2002_NCAAF_report.md
 ```
 
 ##### Group Size Summary

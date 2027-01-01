@@ -35,7 +35,7 @@ doc/2002_NCAAF_report.md: $(CLIQUETOOL) testdata/2002_NCAAF.csv
 		-sort -rename \
 		-minsize 8 -writecsv 2002_NCAAF-build-groups.csv
 	$(CLIQUETOOL) -i testdata/2002_NCAAF.csv \
-		-loadgroupcsv 2002_NCAAF-build-groups.csv -verify doc/2002_NCAA_report.md
+		-loadgroupcsv 2002_NCAAF-build-groups.csv -verify doc/2002_NCAAF_report.md
 
 # Generate the 2002 CF CSV file from a downloaded text file using a simple perl script
 #testdata/2002_NCAAF.csv: testdata/CF_2002_Ascii_Games.txt
