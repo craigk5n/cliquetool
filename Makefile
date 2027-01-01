@@ -9,7 +9,7 @@ ALL: doc/2018_NCAAB_report.md \
 
 # Find all cliques in the 2018 college basketball schedule data.
 # Then create a report on the results in markdown format.
-doc/2018_NCAAB_report.md: CLIQUETOOL testdata/2018_NCAAB.csv
+doc/2018_NCAAB_report.md: $(CLIQUETOOL) testdata/2018_NCAAB.csv
 	$(CLIQUETOOL) -infile testdata/2018_NCAAB.csv \
         	-passes 1 -minsize 8 -find -sort -rename\
 		-writecsv 2018_NCAAB-cliques.csv
@@ -18,7 +18,7 @@ doc/2018_NCAAB_report.md: CLIQUETOOL testdata/2018_NCAAB.csv
 
 # Find all cliques in the 2000 college basketball schedule data.
 # Then create a report on the results in markdown format.
-doc/2000_NCAAB_report.md: CLIQUETOOL testdata/2000_NCAAB.csv
+doc/2000_NCAAB_report.md: $(CLIQUETOOL) testdata/2000_NCAAB.csv
 	$(CLIQUETOOL) -infile testdata/2000_NCAAB.csv \
         	-passes 1 -minsize 8 -find -sort -rename\
 		-writecsv 2000_NCAAB-cliques.csv
@@ -28,7 +28,7 @@ doc/2000_NCAAB_report.md: CLIQUETOOL testdata/2000_NCAAB.csv
 # Find all cliques in the 2002 college football schedule data.
 # Use that to build a list of dense groups and only consider groups of size 8 or larger.
 # Then create a report on the results in markdown format.
-doc/2002_NCAAF_report.md: CLIQUETOOL testdata/2002_NCAAF.csv
+doc/2002_NCAAF_report.md: $(CLIQUETOOL) testdata/2002_NCAAF.csv
 	$(CLIQUETOOL) -i testdata/2002_NCAAF.csv -minsize 5 -find -sort -rename \
 		-writecsv 2002_NCAAF-cliques.csv -param testdata/2002_NCAAF-params.txt \
 		-passes 3 -build -mergeparams 0.7 -merge -prune -prefix NCAAF_Conf_ \
