@@ -128,3 +128,112 @@ func TestTimeLimitWithLargeDenseGraph(t *testing.T) {
 	}
 	checkClique(t, db, ids)
 }
+
+func TestHuntForClique(t *testing.T) {
+	random := rand.New(rand.NewSource(11))
+	for _, density := range []float64{0.3, 0.6, 0.85} {
+		db := createRandomGraph(random, 70, density)
+		expected, _ := findLargestClique(db, 2, 0)
+		for _, numThreads := range []int{1, 3} {
+			ids, _ := huntForClique(db, numThreads, 300*time.Millisecond, 0)
+			checkClique(t, db, ids)
+			if len(ids) != len(expected) {
+				t.Errorf("density %f: expected %d nodes but got %d", density, len(expected), len(ids))
+			}
+		}
+	}
+}
+
+func TestHuntStopsOnceNothingLargerIsPossible(t *testing.T) {
+	start := time.Now()
+	for _, size := range []int{0, 1, 90} {
+		db := createRandomGraph(rand.New(rand.NewSource(12)), size, 1)
+		ids, isProven := huntForClique(db, 3, 10*time.Minute, 1)
+		if len(ids) != size || !isProven {
+			t.Errorf("expected all %d nodes but got %d", size, len(ids))
+		}
+	}
+	// No thread could find enough by itself here, so each must notice that there is
+	// already enough.
+	db := createRandomGraph(rand.New(rand.NewSource(13)), 60, 0.5)
+	parts := newCliqueParts(db)
+	for _, together := range []bool{false, true} {
+		hunt := newCliqueHunt(db, parts, []int{0}, newDeadline(10*time.Minute))
+		hunt.size = int64(hunt.enough)
+		if together {
+			hunt.sampleTogether(parts.matrixToSample(1), 4, 1)
+		} else {
+			hunt.sampleEachPart(4, 1)
+		}
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Minute {
+		t.Errorf("took %v", elapsed)
+	}
+}
+
+func TestShortHuntStillGivesClique(t *testing.T) {
+	db := createRandomGraph(rand.New(rand.NewSource(14)), 300, 0.9)
+	ids, isProven := huntForClique(db, 2, time.Millisecond, 3)
+	checkClique(t, db, ids)
+	if isProven || len(ids) < 3 {
+		t.Errorf("expected an unproven clique but got %v", ids)
+	}
+}
+
+// The limit is only for speed and memory, so it must not change the result.
+func TestSampleWithAndWithoutLists(t *testing.T) {
+	db := createRandomGraph(rand.New(rand.NewSource(15)), 150, 0.8)
+	matrix := newCliqueParts(db).matrixToSample(0)
+	never := func() bool { return false }
+	sample := func(maxListed int) []int {
+		return sampleCliques(newUnlinkedNodes(matrix, maxListed), 9, 2000000, 150, never, nil)
+	}
+	if listed, unlisted := sample(150), sample(149); !reflect.DeepEqual(listed, unlisted) {
+		t.Errorf("%v with lists but %v without", listed, unlisted)
+	}
+}
+
+func TestSampleEachPart(t *testing.T) {
+	random := rand.New(rand.NewSource(16))
+	for _, density := range []float64{0.3, 0.6, 0.85} {
+		db := createRandomGraph(random, 70, density)
+		expected, _ := findLargestClique(db, 2, 0)
+		parts := newCliqueParts(db)
+		hunt := newCliqueHunt(db, parts, []int{0}, newDeadline(300*time.Millisecond))
+		hunt.sampleEachPart(3, 2)
+		ids := parts.nodeIds(hunt.best)
+		checkClique(t, db, ids)
+		if len(ids) != len(expected) {
+			t.Errorf("density %f: expected %d nodes but got %d", density, len(expected), len(ids))
+		}
+	}
+}
+
+// The clique is among the nodes with the fewest links, so it is not in the part of
+// the graph that could be sampled at once.
+func TestHuntFindsCliqueAnywhereInLargeGraph(t *testing.T) {
+	const cliqueSize = 12
+	const coreSize = maxSampled + 100
+	db := createRandomGraph(rand.New(rand.NewSource(17)), cliqueSize+coreSize, 0)
+	// Only odd and even nodes are linked, so there are no triangles.
+	for i := 0; i < coreSize; i++ {
+		for offset := 1; offset < 16; offset += 2 {
+			addLink(db, cliqueSize+i, cliqueSize+(i+offset)%coreSize)
+		}
+	}
+	expected := []int{}
+	for id := 0; id < cliqueSize; id++ {
+		for other := 0; other < id; other++ {
+			addLink(db, id, other)
+		}
+		// These mislead the simple way to grow a clique.
+		addLink(db, id, cliqueSize+id*50)
+		expected = append(expected, id)
+	}
+	if grown := newCliqueParts(db).growSimply(newDeadline(0)); len(grown) >= cliqueSize {
+		t.Errorf("this graph is too easy")
+	}
+	if ids, _ := huntForClique(db, 2, 3*time.Second, 1); !reflect.DeepEqual(ids, expected) {
+		t.Errorf("expected %v but got %v", expected, ids)
+	}
+}

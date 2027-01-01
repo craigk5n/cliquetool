@@ -18,7 +18,49 @@ const maxIdleSteps = 10000
 // How many steps a removed node must stay out for, at least.
 const minTabuSteps = 7
 
-const stepsPerTimeCheck = 1024
+const stepsPerCheck = 1024
+
+// Listing the nodes that each is not linked to is faster for dense graphs, but
+// needs more memory.  At this limit, it could be 64 MB.
+const maxListed = 4096
+
+// unlinkedNodes has the nodes that each node is not linked to.  Samples can share
+// this.
+type unlinkedNodes struct {
+	matrix *bitMatrix
+	// Those for each node, in order.  This is nil if there are too many nodes.
+	lists [][]int32
+}
+
+func newUnlinkedNodes(matrix *bitMatrix, maxListed int) *unlinkedNodes {
+	u := &unlinkedNodes{matrix: matrix}
+	if size := len(matrix.parts); size <= maxListed {
+		lists := make([][]int32, size)
+		for node := range lists {
+			lists[node] = u.of(node, nil)
+		}
+		u.lists = lists
+	}
+	return u
+}
+
+// The nodes that one is not linked to, in order.  This may use space, which can
+// be nil, to store them.
+func (u *unlinkedNodes) of(node int, space []int32) []int32 {
+	if u.lists != nil {
+		return u.lists[node]
+	}
+	unlinked := space[:0]
+	for i, word := range u.matrix.row(node) {
+		for left := ^word; left != 0; left &= left - 1 {
+			other := i*64 + bits.TrailingZeros64(left)
+			if other != node && other < len(u.matrix.parts) {
+				unlinked = append(unlinked, int32(other))
+			}
+		}
+	}
+	return unlinked
+}
 
 // choices is a set that can quickly add, remove, and choose at random.
 type choices struct {
@@ -47,7 +89,9 @@ func (c *choices) remove(item int) {
 
 // walk is a clique being changed, and how every other node relates to it.
 type walk struct {
-	matrix *bitMatrix
+	unlinked *unlinkedNodes
+	// Used to list unlinked nodes.
+	space  []int32
 	clique choices
 	// Nodes that link to all of the clique.
 	addable choices
@@ -58,23 +102,25 @@ type walk struct {
 	// Those members combined with exclusive or.  If there is one, this is it.
 	missingMembers []int32
 	// The step at which each node can be added again.
-	allowedFrom []int
-	step        int
-	random      uint64
+	allowedFrom []int64
+	// A long hunt takes more steps than 32 bits can count.
+	step   int64
+	random uint64
 	// How many nodes have been looked at, as a measure of time.
 	work int64
 }
 
-func newWalk(matrix *bitMatrix, seed uint64) *walk {
-	size := len(matrix.parts)
+func newWalk(unlinked *unlinkedNodes, seed uint64) *walk {
+	size := len(unlinked.matrix.parts)
 	w := &walk{
-		matrix:         matrix,
+		unlinked:       unlinked,
+		space:          make([]int32, 0, size),
 		clique:         newChoices(size),
 		addable:        newChoices(size),
 		swappable:      newChoices(size),
 		missing:        make([]int32, size),
 		missingMembers: make([]int32, size),
-		allowedFrom:    make([]int, size),
+		allowedFrom:    make([]int64, size),
 		random:         seed,
 	}
 	for i := 0; i < size; i++ {
@@ -96,49 +142,39 @@ func (w *walk) randomBelow(limit int) int {
 func (w *walk) add(node int) {
 	w.addable.remove(node)
 	w.clique.insert(node)
-	for i, word := range w.matrix.row(node) {
-		for unlinked := ^word; unlinked != 0; unlinked &= unlinked - 1 {
-			other := i*64 + bits.TrailingZeros64(unlinked)
-			if other == node || other >= len(w.missing) {
-				continue
-			}
-			w.work++
-			w.missing[other]++
-			w.missingMembers[other] ^= int32(node)
-			switch w.missing[other] {
-			case 1:
-				w.addable.remove(other)
-				w.swappable.insert(other)
-			case 2:
-				w.swappable.remove(other)
-			}
+	unlinked := w.unlinked.of(node, w.space)
+	for _, id := range unlinked {
+		other := int(id)
+		w.missing[other]++
+		w.missingMembers[other] ^= int32(node)
+		switch w.missing[other] {
+		case 1:
+			w.addable.remove(other)
+			w.swappable.insert(other)
+		case 2:
+			w.swappable.remove(other)
 		}
 	}
-	w.work += int64(w.matrix.words)
+	w.work += int64(len(unlinked) + w.unlinked.matrix.words)
 }
 
 func (w *walk) remove(node int) {
 	w.clique.remove(node)
 	w.addable.insert(node)
-	for i, word := range w.matrix.row(node) {
-		for unlinked := ^word; unlinked != 0; unlinked &= unlinked - 1 {
-			other := i*64 + bits.TrailingZeros64(unlinked)
-			if other == node || other >= len(w.missing) {
-				continue
-			}
-			w.work++
-			w.missing[other]--
-			w.missingMembers[other] ^= int32(node)
-			switch w.missing[other] {
-			case 0:
-				w.swappable.remove(other)
-				w.addable.insert(other)
-			case 1:
-				w.swappable.insert(other)
-			}
+	unlinked := w.unlinked.of(node, w.space)
+	for _, id := range unlinked {
+		other := int(id)
+		w.missing[other]--
+		w.missingMembers[other] ^= int32(node)
+		switch w.missing[other] {
+		case 0:
+			w.swappable.remove(other)
+			w.addable.insert(other)
+		case 1:
+			w.swappable.insert(other)
 		}
 	}
-	w.work += int64(w.matrix.words)
+	w.work += int64(len(unlinked) + w.unlinked.matrix.words)
 }
 
 // Choose one that is allowed now, starting the search from a random place.
@@ -170,7 +206,7 @@ func (w *walk) change() {
 	} else if node := w.choose(&w.swappable); node >= 0 {
 		other := int(w.missingMembers[node])
 		extra := w.randomBelow(len(w.swappable.items))
-		w.allowedFrom[other] = w.step + minTabuSteps + extra
+		w.allowedFrom[other] = w.step + minTabuSteps + int64(extra)
 		w.remove(other)
 		w.add(node)
 	} else if len(w.clique.items) > 0 {
@@ -184,27 +220,29 @@ func (w *walk) restart() {
 	for len(w.clique.items) > 0 {
 		w.remove(int(w.clique.items[len(w.clique.items)-1]))
 	}
-	w.add(w.randomBelow(len(w.matrix.parts)))
+	w.add(w.randomBelow(len(w.missing)))
 }
 
 // The parts for the nodes in the clique.
 func (w *walk) parts() []int {
 	parts := make([]int, len(w.clique.items))
 	for i, node := range w.clique.items {
-		parts[i] = w.matrix.parts[node]
+		parts[i] = w.unlinked.matrix.parts[node]
 	}
 	return parts
 }
 
-// Look for a large clique until maxWork nodes have been looked at, or one of
-// enough nodes is found.  A different seed, which must not be 0, gives a
-// different search.  Returns the parts for its nodes.
-func sampleCliques(matrix *bitMatrix, seed uint64, maxWork int64, enough int, limit *deadline) []int {
+// Look for a large clique until maxWork nodes have been looked at, one of enough
+// nodes is found, or shouldStop returns true.  A different seed, which must not be
+// 0, gives a different search.  Calls onLarger, unless it is nil, with each clique
+// that is larger than any before it.  Returns the last.  These have the parts for
+// the nodes.
+func sampleCliques(unlinked *unlinkedNodes, seed uint64, maxWork int64, enough int, shouldStop func() bool, onLarger func([]int)) []int {
 	best := []int{}
-	if len(matrix.parts) == 0 {
+	if len(unlinked.matrix.parts) == 0 {
 		return best
 	}
-	w := newWalk(matrix, seed)
+	w := newWalk(unlinked, seed)
 	for w.work < maxWork && len(best) < enough {
 		w.restart()
 		largest := 0
@@ -214,13 +252,16 @@ func sampleCliques(matrix *bitMatrix, seed uint64, maxWork int64, enough int, li
 				idle = 0
 				if largest > len(best) {
 					best = w.parts()
+					if onLarger != nil {
+						onLarger(best)
+					}
 					if largest >= enough {
 						break
 					}
 				}
 			}
 			w.change()
-			if w.step%stepsPerTimeCheck == 0 && limit.hasPassed() {
+			if w.step%stepsPerCheck == 0 && shouldStop() {
 				return best
 			}
 		}

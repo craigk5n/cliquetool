@@ -47,6 +47,22 @@ func debugMessage(message string) {
 	}
 }
 
+// Get a number of seconds from the command line.
+func parseSeconds(option string, index int) time.Duration {
+	if index >= len(os.Args) {
+		fatalError(fmt.Sprintf("Parameter %s requires a number of seconds", option))
+	}
+	seconds, err := strconv.ParseFloat(os.Args[index], 64)
+	if err != nil {
+		fatalError(fmt.Sprintf("Invalid parameter for %s", option))
+	}
+	// Written so that NaN is rejected.
+	if !(seconds > 0 && seconds <= maxTimeLimitSeconds) {
+		fatalError(fmt.Sprintf("Parameter for %s must be above 0 and at most %d", option, maxTimeLimitSeconds))
+	}
+	return time.Duration(math.Ceil(seconds * float64(time.Second)))
+}
+
 func main() {
 	//paramFile := nil
 	inputFile := ""
@@ -100,19 +116,8 @@ func main() {
 				fatalError("Parameter for -threads must be at least 1")
 			}
 		} else if arg == "-timelimit" {
-			if i+1 >= len(os.Args) {
-				fatalError("Parameter -timelimit requires a number of seconds")
-			}
 			i++
-			seconds, err := strconv.ParseFloat(os.Args[i], 64)
-			if err != nil {
-				fatalError("Invalid parameter for -timelimit")
-			}
-			// Written so that NaN is rejected.
-			if !(seconds > 0 && seconds <= maxTimeLimitSeconds) {
-				fatalError(fmt.Sprintf("Parameter for -timelimit must be above 0 and at most %d", maxTimeLimitSeconds))
-			}
-			timeLimit = time.Duration(math.Ceil(seconds * float64(time.Second)))
+			timeLimit = parseSeconds(arg, i)
 		} else if arg == "-prefix" {
 			if i+1 >= len(os.Args) {
 				fatalError("Parameter -prefix requres an string parameter")
@@ -198,6 +203,14 @@ func main() {
 				fatalError("You must load data with -infile or -dimacsinfile before using -maxclique")
 			}
 			groupDb = printLargestClique(&nodeDb, numThreads, timeLimit)
+			needWrite = false
+		} else if arg == "-huntclique" {
+			i++
+			duration := parseSeconds(arg, i)
+			if len(nodeDb.nodes) == 0 {
+				fatalError("You must load data with -infile or -dimacsinfile before using -huntclique")
+			}
+			groupDb = printHuntedClique(&nodeDb, numThreads, duration)
 			needWrite = false
 		} else if arg == "-p" || strings.HasPrefix(arg, "-param") {
 			if i+1 >= len(os.Args) {

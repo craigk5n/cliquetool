@@ -77,6 +77,21 @@ wait.  With `-timelimit`, you get the largest found by then, and a message that
 there may be a larger one.  Without it, the result is the same for any number of
 threads.  Loading the data does not count towards the limit.
 
+### Hunting for a larger clique
+When a graph is too hard to search in full, `-huntclique` spends all the time you
+give it looking for as large a clique as possible, without trying to prove
+anything:
+
+```
+cliquetool -t 4 -v -dimacsinfile C2000.9.clq -huntclique 3600
+```
+
+It uses only the first step of `-maxclique`, from different starting points on
+each thread, until time is up. Each run is different, so it can be worth running
+it again. It shows the size of each larger clique as it finds it. With `-v` first, it
+shows the members too, so you can stop it at any point. It suits large, dense graphs
+without much structure. For some others, such as MANN_a45, `-maxclique` finds more.
+
 ### Pseudocode: Finding Cliques
 Below is the pseudocode for finding all cliques.
 The program is launched with a parameter for the min size of a

@@ -139,10 +139,8 @@ func (parts *cliqueParts) linksToLater(part int, laterPart int) bool {
 	return i < len(later) && later[i] == laterPart
 }
 
-// Grow a clique from each node by adding the last one that links to it all.
-// This is fast, and is often enough for sparse graphs.
-func (parts *cliqueParts) growSimply(limit *deadline) []int {
-	best := []int{}
+// Every part, starting with those that could have the largest cliques.
+func (parts *cliqueParts) largestFirst() []int {
 	sorted := make([]int, len(parts.order))
 	for i := range sorted {
 		sorted[i] = i
@@ -150,7 +148,24 @@ func (parts *cliqueParts) growSimply(limit *deadline) []int {
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return parts.most[sorted[i]] > parts.most[sorted[j]]
 	})
-	for _, part := range sorted {
+	return sorted
+}
+
+// The first node that could be in a clique of more than size, or the number of
+// nodes if there is none.  Anything before it is not needed to find one.
+func (parts *cliqueParts) firstNeeded(size int) int {
+	first := 0
+	for first < len(parts.order) && parts.most[first] <= size {
+		first++
+	}
+	return first
+}
+
+// Grow a clique from each node by adding the last one that links to it all.
+// This is fast, and is often enough for sparse graphs.
+func (parts *cliqueParts) growSimply(limit *deadline) []int {
+	best := []int{}
+	for _, part := range parts.largestFirst() {
 		// There must be something to return, even if time is already up.
 		mustStop := len(best) > 0 && limit.hasPassed()
 		if parts.most[part] <= len(best) || mustStop {
@@ -178,22 +193,23 @@ func (parts *cliqueParts) linksToAllLater(part int, laterParts []int) bool {
 	return true
 }
 
-// Look for a large clique quickly.  Returns the parts for its nodes.
-func (parts *cliqueParts) sample(numThreads int, limit *deadline) []int {
-	best := parts.growSimply(limit)
-	// Anything before the first node that could be in a larger clique is not
-	// needed.
-	first, enough := len(parts.order), 0
-	for i := len(parts.order) - 1; i >= 0; i-- {
-		if parts.most[i] > len(best) {
-			first = i
-		}
-		if parts.most[i] > enough {
-			enough = parts.most[i]
+// The size of the largest clique that there could be.
+func (parts *cliqueParts) highestMost() int {
+	highest := 0
+	for _, most := range parts.most {
+		if most > highest {
+			highest = most
 		}
 	}
+	return highest
+}
+
+// The nodes that could be in a clique of more than size, or the last of them if
+// there are too many to sample.  Returns nil if there are none.
+func (parts *cliqueParts) matrixToSample(size int) *bitMatrix {
+	first := parts.firstNeeded(size)
 	if first == len(parts.order) {
-		return best
+		return nil
 	}
 	if len(parts.order)-first > maxSampled {
 		first = len(parts.order) - maxSampled
@@ -202,14 +218,35 @@ func (parts *cliqueParts) sample(numThreads int, limit *deadline) []int {
 	for i := range toSample {
 		toSample[i] = first + i
 	}
-	matrix := newBitMatrix(parts.later, toSample, make([]int32, len(parts.order)))
+	return newBitMatrix(parts.later, toSample, make([]int32, len(parts.order)))
+}
+
+// The IDs of the nodes for some parts, in order.
+func (parts *cliqueParts) nodeIds(clique []int) []int {
+	ids := make([]int, len(clique))
+	for i, part := range clique {
+		ids[i] = parts.order[part]
+	}
+	sort.Ints(ids)
+	return ids
+}
+
+// Look for a large clique quickly.  Returns the parts for its nodes.
+func (parts *cliqueParts) sample(numThreads int, limit *deadline) []int {
+	best := parts.growSimply(limit)
+	matrix := parts.matrixToSample(len(best))
+	if matrix == nil {
+		return best
+	}
+	unlinked := newUnlinkedNodes(matrix, maxListed)
+	enough := parts.highestMost()
 	maxWork := sampleWork * int64(enough) * int64(enough)
 	samples := make([][]int, numSamples)
 	if numThreads > numSamples {
 		numThreads = numSamples
 	}
 	shareWork(numThreads, numSamples, func(_ int, i int) {
-		samples[i] = sampleCliques(matrix, uint64(i+1), maxWork, enough, limit)
+		samples[i] = sampleCliques(unlinked, uint64(i+1), maxWork, enough, limit.hasPassed, nil)
 	})
 	for _, ids := range samples {
 		if len(ids) > len(best) {
@@ -303,18 +340,8 @@ func findLargestClique(db *NodeDb, numThreads int, timeLimit time.Duration) ([]i
 		fmt.Printf("Found a clique of %d nodes\n", len(best))
 		first = part + 1
 	}
-	ids := make([]int, len(best))
-	for i, part := range best {
-		ids[i] = parts.order[part]
-	}
-	sort.Ints(ids)
-	isProven := true
-	for _, most := range parts.most {
-		if most > len(best) && limit.wasUsed() {
-			isProven = false
-		}
-	}
-	return ids, isProven
+	isProven := !limit.wasUsed() || len(best) >= parts.highestMost()
+	return parts.nodeIds(best), isProven
 }
 
 // Find the largest clique, and print the names of its nodes.
@@ -325,6 +352,11 @@ func printLargestClique(db *NodeDb, numThreads int, timeLimit time.Duration) *Gr
 	} else {
 		fmt.Printf("Out of time. The largest clique found has %d nodes, but there may be a larger one:\n", len(ids))
 	}
+	return printClique(db, ids)
+}
+
+// Print the names of the nodes in a clique, and make it the only group.
+func printClique(db *NodeDb, ids []int) *GroupDb {
 	for _, id := range ids {
 		fmt.Println(db.nodes[id].externalName)
 	}
