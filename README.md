@@ -55,6 +55,12 @@ It often depends on the type of data.  The type of data will require tweaking th
 merge settings and minimum density of a group,
 which is why this program accepts a configuration file to specify those values.
 
+### Performance
+An index of the groups that each node is in makes it quick to check if a clique is
+part of one already found, and the links between the neighbors of each node are
+stored as bits so that the best node to add next is quick to choose.  The results
+do not depend on the number of threads set with `-t`.
+
 ### Pseudocode: Finding Cliques
 Below is the pseudocode for finding all cliques.
 The program is launched with a parameter for the min size of a

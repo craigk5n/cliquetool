@@ -386,42 +386,6 @@ func cloneAndAddToGroup(nodeDb *NodeDb, group *Group, id int) (*Group, error) {
 	return &ret, nil
 }
 
-// Make a copy of the specified group except exclude the specified
-// node id from the new copy.
-func cloneAndSubtractFromGroup(nodeDb *NodeDb, group *Group, id int) *Group {
-	var ret Group
-	ret.groupName = generateGroupName()
-
-	group.mutex.Lock()
-	defer group.mutex.Unlock()
-	ret.ids = make([]int, len(group.ids)-1)
-	ret.linkCounts = make([]int, len(group.ids)-1)
-
-	j := 0
-	for i := 0; i < len(group.ids); i++ {
-		if group.ids[i] == id {
-			/* ignore this node */
-		} else if j < len(ret.ids) {
-			if j < len(group.linkCounts)-1 {
-				ret.linkCounts[j] = group.linkCounts[i]
-			}
-			ret.ids[j] = group.ids[i]
-			j++
-		} else {
-			/* invalid id passed in */
-			fmt.Printf("cloneAndSubtractFromGroup: id=%d not in group %s\n", id, group.groupName)
-		}
-	}
-
-	if len(ret.ids) != j {
-		fmt.Printf("Programmer error #923896\n")
-	}
-	// Note: linkCounts is now out-of-date, but we will update when we *
-	// are done finding all the dense groups
-
-	return &ret
-}
-
 /* no need to sort nodes since it already was sorted */
 
 // Make a deep copy of the specified GroupDb.

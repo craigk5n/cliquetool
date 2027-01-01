@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/schollz/progressbar/v3"
@@ -85,7 +84,7 @@ func attemptToBuildGroup(db *NodeDb, groupDb *GroupDb, group *Group, paramTable 
 	// with the "most valueable" group, they will also be added.
 	var tempDb GroupDb
 
-	if !expandGroup(nil, db, &tempDb, group, paramTable, buildFast, minSize) {
+	if !expandGroup(db, &tempDb, group, paramTable, buildFast, minSize) {
 		// We could not add to this group.  So, add it as is.
 		addGroup(db, groupDb, group, true)
 	} else {
@@ -123,13 +122,8 @@ func attemptToBuildGroup(db *NodeDb, groupDb *GroupDb, group *Group, paramTable 
 // We will do a link summary of this group to create an array that is sorted
 // with nodes that links the most often at the start of the array.
 // We will then add the node with the most links to this group.
-func expandGroup(wg *sync.WaitGroup, nodeDb *NodeDb, groupDb *GroupDb, group *Group, paramTable *GroupParameters, buildFast bool, minSize int) bool {
+func expandGroup(nodeDb *NodeDb, groupDb *GroupDb, group *Group, paramTable *GroupParameters, buildFast bool, minSize int) bool {
 	ret := false
-	// We only use the WaitGroup on the toplevel call to expandGroup, not the
-	// recursive calls to it.
-	if wg != nil {
-		defer wg.Done()
-	}
 
 	minLinks := minLinksForGroupSize(paramTable, len(group.ids)+1)
 	logMessage(fmt.Sprintf("Building group %s (size=%d)", group.groupName, len(group.ids)))
@@ -151,7 +145,7 @@ func expandGroup(wg *sync.WaitGroup, nodeDb *NodeDb, groupDb *GroupDb, group *Gr
 				 */
 			} else {
 				logMessage(fmt.Sprintf("  trying to add node %s", nodeDb.nodes[potentials[i]].externalName))
-				if expandGroup(nil, nodeDb, groupDb, newGroup, paramTable, buildFast, minSize) {
+				if expandGroup(nodeDb, groupDb, newGroup, paramTable, buildFast, minSize) {
 					/* found a larger group, making this a subset, so don't add it */
 				} else {
 					/*

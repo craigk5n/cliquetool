@@ -82,28 +82,23 @@ func findGroups(db *NodeDb, minSize int, searchPasses int, verbose int, numThrea
 	// start group name at 0
 	resetGroupNameGenerator()
 
-	bar := progressbar.Default(int64(len(db.nodes)))
-	for i := 0; i < len(db.nodes); i++ {
-		// If this node has at least the minSize number of links, it is possible */
-		// that they are part of a complete/dense group */
-		if len(db.nodes[i].links) >= minSize {
-			// Create a group with just two nodes for each of the links that
-			// this node has.  Then, try to expand each of these groups
-			// with our recursive expandGroup function.
-			for j := 0; j < len(db.nodes[i].links); j += numThreads {
-				var wg sync.WaitGroup
-				for k := 0; k < numThreads && j+k < len(db.nodes[i].links); k++ {
-					var group Group
-					group.groupName = generateGroupName()
-					group.ids = []int{db.nodes[i].id, db.nodes[i].links[j+k]}
-					wg.Add(1)
-					go expandGroup(&wg, db, &groupDb, &group, nil, true, minSize)
+	// Create a group with just two nodes for each of the links that each node
+	// has.  Then, try to expand each of these groups.  A node needs at least
+	// the minSize number of links.  Pairs that cannot be expanded are dropped.
+	linksOfNode := func(n *neighborhood, id int) [][]int {
+		starts := [][]int{}
+		if len(db.nodes[id].links) >= minSize {
+			for _, linked := range db.nodes[id].links {
+				if linked != id {
+					starts = append(starts, []int{id, linked})
 				}
-				wg.Wait()
 			}
 		}
-		bar.Add(1)
+		return starts
 	}
+	bar := progressbar.Default(int64(len(db.nodes)))
+	source := startSource{count: len(db.nodes), starts: linksOfNode}
+	growCliques(db, source, 3, &groupDb, numThreads, func(done int) { bar.Add(done) })
 	bar.Finish()
 	bar.Close()
 
@@ -117,7 +112,7 @@ func findGroups(db *NodeDb, minSize int, searchPasses int, verbose int, numThrea
 	}
 
 	if searchPasses != 1 {
-		findMissingGroups(db, &groupDb, minSize, searchPasses, verbose)
+		findMissingGroups(db, &groupDb, searchPasses, verbose, numThreads)
 	}
 
 	// update node group counts
@@ -154,14 +149,14 @@ func findGroups(db *NodeDb, minSize int, searchPasses int, verbose int, numThrea
 // of at least one other group.  In these cases our subgroup detection
 // may prevent us from finding such a group.
 func findMissingGroups(db *NodeDb, groups *GroupDb,
-	minSize int, numPasses int, verbose int) {
+	numPasses int, verbose int, numThreads int) {
 	oldNumGroups := 0
 	origNumGroups := len(groups.groups)
 	i := 0
 	for i = 2; i <= numPasses || numPasses <= 0; i++ {
 		startPos := oldNumGroups
 		oldNumGroups = len(groups.groups)
-		searchForMissedGroups(db, groups, minSize, startPos, i, verbose)
+		searchForMissedGroups(db, groups, startPos, i, verbose, numThreads)
 		if oldNumGroups == len(groups.groups) {
 			if verbose > 0 {
 				fmt.Printf("No new groups added in pass %d\n", i)
@@ -174,7 +169,7 @@ func findMissingGroups(db *NodeDb, groups *GroupDb,
 	// addition of more groups may have affected groups we didn't recheck
 	// originally.
 	if numPasses <= 0 && origNumGroups != len(groups.groups) {
-		searchForMissedGroups(db, groups, minSize, 0, i+1, verbose)
+		searchForMissedGroups(db, groups, 0, i+1, verbose, numThreads)
 	}
 }
 
@@ -186,7 +181,7 @@ func findMissingGroups(db *NodeDb, groups *GroupDb,
 // find new groups.  In the process of this, more groups become
 // eligible for another pass.
 func searchForMissedGroups(db *NodeDb, groups *GroupDb,
-	minSize int, startPos int, pass int, verbose int) int {
+	startPos int, pass int, verbose int, numThreads int) int {
 	fmt.Printf("Searching for missed cliques (pass %d)...\n", pass)
 	startTime := time.Now()
 
@@ -212,32 +207,25 @@ func searchForMissedGroups(db *NodeDb, groups *GroupDb,
 		fmt.Printf("Looking for group candidates (pass %d)\n", pass)
 	}
 
-	// First, count how many we will look at so we can show progress */
-	groupsToCheck := 0
-	groupsArray := make([]int, len(groups.groups))
+	groupsToCheck := [][]int{}
 	for i := startPos; i < startGroupCount; i++ {
 		group := &groups.groups[i]
 		for j := 0; j < len(group.ids); j++ {
 			if nodeGroupCount[group.ids[j]] < 2 {
 				// This group member is only a member of this group and no others
-				groupsArray[i] = 1
-				groupsToCheck++
+				groupsToCheck = append(groupsToCheck, group.ids)
 				break
 			}
 		}
 	}
 	// Now, do the actually rechecking of the groups
-	if groupsToCheck > 0 {
-		fmt.Printf("Rechecking %d groups on pass %d...\n", groupsToCheck, pass)
-		bar := progressbar.Default(int64(startGroupCount))
-		for i := startPos; i < startGroupCount && groupsToCheck > 0; i++ {
-			group := &groups.groups[i]
-			if groupsArray[i] > 0 {
-				// this group's memeber all belong to 2 or more groups
-				recheckGroup(db, groups, group, minSize, verbose)
-			}
-			bar.Add(1)
-		}
+	if len(groupsToCheck) > 0 {
+		fmt.Printf("Rechecking %d groups on pass %d...\n", len(groupsToCheck), pass)
+		bar := progressbar.Default(int64(len(groupsToCheck)))
+		source := startSource{count: len(groupsToCheck), starts: func(n *neighborhood, i int) [][]int {
+			return withOneSwapped(n, groupsToCheck[i])
+		}}
+		growCliques(db, source, 0, groups, numThreads, func(done int) { bar.Add(done) })
 		bar.Finish()
 		now := time.Now()
 		if now != startTime {
@@ -261,30 +249,20 @@ func searchForMissedGroups(db *NodeDb, groups *GroupDb,
 // Re-examine a single group for possible dense groups that may
 // have been missed initially.  This can happen when all group
 // members are connected to two or more groups.
-func recheckGroup(db *NodeDb, groups *GroupDb, group *Group, minSize int, verbose int) {
-	// Try removing each node (one at a time) from the group.
-	// Then, see if the resulting smaller group can be expanded.  We
-	// cannot use the subgroup check here because that would be why this
-	// group was missed in the first place.
-	for i := 0; i < len(group.ids); i++ {
-		idToRemove := group.ids[i]
-		smallerGroup := cloneAndSubtractFromGroup(db, group, idToRemove)
-		//n := 0
-		potentials := nodesThatLinkToAllOfGroup(db, smallerGroup)
-		for j := 0; len(potentials) > 0 && j < len(potentials); j++ {
-			idToAdd := potentials[j]
-			// must skip Id we just removed (or cloneAndAddToGroup will barf)
-			if idToAdd == idToRemove {
-				continue
-			}
-			// Create new group with this new node
-			group2, _ := cloneAndAddToGroup(db, smallerGroup, idToAdd)
-			//  Make sure we cannot expand further...
-			/* group already found */
-			if !expandGroup(nil, db, groups, group2, nil, true, minSize) {
-				/* addGroup will make sure not to add a subset */
-				addGroup(db, groups, group2, true)
+//
+// Try removing each node (one at a time) from the group.  Then, add every
+// other node that links to all of the smaller group.  Each result might be
+// expanded into a new group.
+func withOneSwapped(n *neighborhood, ids []int) [][]int {
+	swapped := [][]int{}
+	for i, removed := range ids {
+		smaller := append(copyIds(ids[:i]), ids[i+1:]...)
+		n.start(smaller)
+		for _, id := range n.candidateIds() {
+			if id != removed {
+				swapped = append(swapped, append(copyIds(smaller), id))
 			}
 		}
 	}
+	return swapped
 }
