@@ -61,6 +61,22 @@ part of one already found, and the links between the neighbors of each node are
 stored as bits so that the best node to add next is quick to choose.  The results
 do not depend on the number of threads set with `-t`.
 
+### Finding just the largest clique
+`-maxclique` finds one of the largest cliques and prints its members.  This uses a
+different algorithm, which is far faster than finding them all with `-find`:
+
+```
+cliquetool -t 4 -timelimit 60 -dimacsinfile C1000.9.clq -maxclique
+```
+
+The search first looks for a large clique by changing one over and over (a
+[tabu search](https://en.wikipedia.org/wiki/Tabu_search)).  It then goes through
+everything that could be larger, skipping whatever coloring shows cannot be.  This
+second step is what proves the result, and it can take longer than anyone could
+wait.  With `-timelimit`, you get the largest found by then, and a message that
+there may be a larger one.  Without it, the result is the same for any number of
+threads.  Loading the data does not count towards the limit.
+
 ### Pseudocode: Finding Cliques
 Below is the pseudocode for finding all cliques.
 The program is launched with a parameter for the min size of a

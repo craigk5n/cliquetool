@@ -21,13 +21,18 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // CliqueToolVersion represents the release number
 const CliqueToolVersion string = "1.0.0"
+
+// About 30 years
+const maxTimeLimitSeconds = 1000000000
 
 var verboseLevel int = 0
 
@@ -60,6 +65,7 @@ func main() {
 	reportFormat := ReportFormatMarkdown
 	reportSortBySize := true
 	numThreads := 1
+	var timeLimit time.Duration
 
 	// Rather than using the built-in command line parsing, we handle them one at a time here.
 	// This is because the order of the parameters matters.
@@ -93,6 +99,20 @@ func main() {
 			if numThreads < 1 {
 				fatalError("Parameter for -threads must be at least 1")
 			}
+		} else if arg == "-timelimit" {
+			if i+1 >= len(os.Args) {
+				fatalError("Parameter -timelimit requires a number of seconds")
+			}
+			i++
+			seconds, err := strconv.ParseFloat(os.Args[i], 64)
+			if err != nil {
+				fatalError("Invalid parameter for -timelimit")
+			}
+			// Written so that NaN is rejected.
+			if !(seconds > 0 && seconds <= maxTimeLimitSeconds) {
+				fatalError(fmt.Sprintf("Parameter for -timelimit must be above 0 and at most %d", maxTimeLimitSeconds))
+			}
+			timeLimit = time.Duration(math.Ceil(seconds * float64(time.Second)))
 		} else if arg == "-prefix" {
 			if i+1 >= len(os.Args) {
 				fatalError("Parameter -prefix requres an string parameter")
@@ -172,6 +192,13 @@ func main() {
 				fatalError(fmt.Sprintf("Error finding groups: %v", err))
 			}
 			needWrite = true
+		} else if arg == "-maxclique" {
+			// Must have already loaded data with -infile
+			if len(nodeDb.nodes) == 0 {
+				fatalError("You must load data with -infile or -dimacsinfile before using -maxclique")
+			}
+			groupDb = printLargestClique(&nodeDb, numThreads, timeLimit)
+			needWrite = false
 		} else if arg == "-p" || strings.HasPrefix(arg, "-param") {
 			if i+1 >= len(os.Args) {
 				fatalError("Parameter -param requres a filename")
