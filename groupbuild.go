@@ -17,11 +17,11 @@ const MaxGroupOverlapThreshold float64 = 0.50 // 50%
 // application.
 //
 // The buildFast parameter (0/1) specifies how we build:
-// 1 (fast): add the node with the most links to the group and move on
-//   to add more nodes
-// 2 (not fast): try adding each node that meets criteria in parameter
-//   table and move on.  Compare results from the various paths and
-//   pick the largest table.
+//   - 1 (fast): add the node with the most links to the group and move on
+//     to add more nodes
+//   - 0 (not fast): try adding each node that meets criteria in parameter
+//     table and move on.  Compare results from the various paths and
+//     pick the largest table.
 func buildGroups(db *NodeDb, origGroups *GroupDb, paramTable GroupParameters, buildFast bool, minSize int, verbose int) *GroupDb {
 	var ret *GroupDb
 	var now time.Time

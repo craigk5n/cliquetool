@@ -366,8 +366,6 @@ func addGroup(nodeDb *NodeDb, groupDb *GroupDb, group *Group, checkForSubset boo
 func cloneAndAddToGroup(nodeDb *NodeDb, group *Group, id int) (*Group, error) {
 	var ret Group
 
-	group.mutex.Lock()
-	defer group.mutex.Unlock()
 	/* don't allow adding duplicate ids to a group */
 	if isInArray(group.ids, id) {
 		return nil, fmt.Errorf("cannot add duplicate ID")
@@ -397,7 +395,6 @@ func cloneGroupDb(groupDb *GroupDb) *GroupDb {
 	defer groupDb.mutex.Unlock()
 
 	for i := 0; i < len(groupDb.groups); i++ {
-		groupDb.groups[i].mutex.Lock()
 		ret.groups[i] = Group{
 			groupName:       groupDb.groups[i].groupName,
 			totalNodeLinks:  groupDb.groups[i].totalNodeLinks,
@@ -410,7 +407,6 @@ func cloneGroupDb(groupDb *GroupDb) *GroupDb {
 		copy(ret.groups[i].ids, groupDb.groups[i].ids)
 		copy(ret.groups[i].linkCounts, groupDb.groups[i].linkCounts)
 		ret.groups[i].statsAreCurrent = false
-		groupDb.groups[i].mutex.Unlock()
 	}
 	return &ret
 }
@@ -425,11 +421,9 @@ func addNodeToGroup(nodeDb *NodeDb, group *Group, id int, doSortNodes bool) {
 		return
 	}
 
-	group.mutex.Lock()
 	group.ids = append(group.ids, id)
 	group.linkCounts = append(group.linkCounts, 0)
 	group.statsAreCurrent = false
-	group.mutex.Unlock()
 
 	/* now sort nodes in group */
 	if doSortNodes {

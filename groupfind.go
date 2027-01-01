@@ -30,8 +30,6 @@ type Group struct {
 	statsAreCurrent bool
 	// status (used in merging process)
 	status int
-	// Mutex to protect access during concurrency
-	mutex sync.Mutex
 }
 
 // GroupDb defines the internal database of Group objects
